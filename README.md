@@ -13,24 +13,57 @@ A simple bash script to manage Chrome/Chromium web apps as standalone Linux appl
 
 ## Installation
 
-### Quick Install
+### One-line Install
 
 ```bash
-# Download the script
-curl -o ~/.local/bin/chrome-apps https://raw.githubusercontent.com/YOUR_USERNAME/chrome-apps-manager/main/chrome-apps
-
-# Make it executable
-chmod +x ~/.local/bin/chrome-apps
-
-# Setup shell completions (optional)
-chrome-apps setup-completions
+curl -fsSL https://raw.githubusercontent.com/daedlock/chrome-apps-manager/main/chrome-apps -o ~/.local/bin/chrome-apps && chmod +x ~/.local/bin/chrome-apps && chrome-apps setup-completions
 ```
+
+### Step-by-step Install
+
+1. **Download the script**
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/daedlock/chrome-apps-manager/main/chrome-apps -o ~/.local/bin/chrome-apps
+   ```
+
+2. **Make it executable**
+   ```bash
+   chmod +x ~/.local/bin/chrome-apps
+   ```
+
+3. **Setup shell completions** (optional but recommended)
+   ```bash
+   chrome-apps setup-completions
+   ```
+
+4. **Verify installation**
+   ```bash
+   chrome-apps help
+   ```
 
 ### Manual Install
 
-1. Copy `chrome-apps` to `~/.local/bin/` (or any directory in your `$PATH`)
-2. Make it executable: `chmod +x ~/.local/bin/chrome-apps`
-3. Run `chrome-apps setup-completions` to install shell completions
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/daedlock/chrome-apps-manager.git
+   cd chrome-apps-manager
+   ```
+
+2. Copy the script to your PATH:
+   ```bash
+   cp chrome-apps ~/.local/bin/
+   chmod +x ~/.local/bin/chrome-apps
+   ```
+
+3. Setup completions (optional):
+   ```bash
+   chrome-apps setup-completions
+   ```
+
+**Note**: Make sure `~/.local/bin` is in your `$PATH`. If not, add this to your `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`:
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
 
 ## Usage
 
