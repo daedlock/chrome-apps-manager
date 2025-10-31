@@ -1,0 +1,334 @@
+#!/bin/bash
+
+# Chrome Web Apps Manager
+# Manage Chrome web apps as standalone Linux applications
+
+APPS_DIR="$HOME/.local/share/applications"
+ICONS_DIR="$HOME/.local/share/icons/hicolor/512x512/apps"
+CHROME_APPS_TAG="X-ChromeApp=true"
+
+# Create directories if they don't exist
+mkdir -p "$APPS_DIR"
+mkdir -p "$ICONS_DIR"
+
+# Function to show usage
+show_usage() {
+    echo "Chrome Web Apps Manager"
+    echo ""
+    echo "Usage: $(basename "$0") <command> [options]"
+    echo ""
+    echo "Commands:"
+    echo "  add <name> <url> [category]    Add a new Chrome web app"
+    echo "  list                            List all installed Chrome web apps"
+    echo "  delete <name>                   Delete a Chrome web app"
+    echo "  install-defaults                Install Linear, Figma, and ChatGPT"
+    echo "  setup-completions               Install shell completions (fish & zsh)"
+    echo "  help                            Show this help message"
+    echo ""
+    echo "Examples:"
+    echo "  $(basename "$0") add \"Notion\" \"https://notion.so\" \"Office\""
+    echo "  $(basename "$0") list"
+    echo "  $(basename "$0") delete notion"
+    echo "  $(basename "$0") setup-completions"
+    echo ""
+    echo "Common categories: Office, Graphics, Development, Utility, Network, AudioVideo"
+}
+
+# Function to download favicon
+download_icon() {
+    local name=$1
+    local domain=$2
+    local icon_path="$ICONS_DIR/${name}.png"
+
+    echo "Downloading icon for $name..."
+
+    # Try to get the favicon using Google's favicon service
+    if curl -L "https://www.google.com/s2/favicons?domain=${domain}&sz=256" -o "$icon_path" 2>/dev/null && [ -s "$icon_path" ]; then
+        echo "✓ Icon downloaded"
+    else
+        echo "⚠ Could not download icon, using placeholder"
+        touch "$icon_path"
+    fi
+}
+
+# Function to update desktop database
+update_db() {
+    if command -v update-desktop-database &> /dev/null; then
+        update-desktop-database "$APPS_DIR" 2>/dev/null
+    fi
+}
+
+# Function to add a Chrome web app
+add_app() {
+    local app_name="$1"
+    local app_url="$2"
+    local category="${3:-Utility}"
+
+    if [ -z "$app_name" ] || [ -z "$app_url" ]; then
+        echo "Error: Name and URL are required"
+        echo "Usage: $(basename "$0") add <name> <url> [category]"
+        exit 1
+    fi
+
+    # Sanitize app name for file names (lowercase, no spaces)
+    local app_id=$(echo "$app_name" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
+
+    # Extract domain from URL
+    local domain=$(echo "$app_url" | sed -e 's|^[^/]*//||' -e 's|/.*$||')
+
+    echo "Adding Chrome web app: $app_name"
+    echo "URL: $app_url"
+    echo "Category: $category"
+    echo ""
+
+    # Download icon
+    download_icon "$app_id" "$domain"
+
+    # Create desktop entry
+    local desktop_file="$APPS_DIR/${app_id}.desktop"
+
+    cat > "$desktop_file" << EOF
+[Desktop Entry]
+Name=$app_name
+Comment=$app_name Web App
+Exec=google-chrome-stable --app="$app_url" --class=$app_name
+Icon=$app_id
+Type=Application
+Categories=$category;
+StartupWMClass=$app_name
+Terminal=false
+$CHROME_APPS_TAG
+EOF
+
+    chmod +x "$desktop_file"
+    update_db
+
+    echo ""
+    echo "✓ Successfully added $app_name!"
+    echo "You can now find it in your application menu."
+}
+
+# Function to list all Chrome web apps
+list_apps() {
+    echo "Installed Chrome Web Apps:"
+    echo ""
+
+    local found=0
+    for desktop_file in "$APPS_DIR"/*.desktop; do
+        if [ -f "$desktop_file" ] && grep -q "$CHROME_APPS_TAG" "$desktop_file" 2>/dev/null; then
+            local name=$(grep "^Name=" "$desktop_file" | cut -d'=' -f2)
+            local url=$(grep "^Exec=" "$desktop_file" | sed 's/.*--app="\([^"]*\)".*/\1/')
+            local icon_id=$(grep "^Icon=" "$desktop_file" | cut -d'=' -f2)
+
+            echo "  • $name"
+            echo "    URL: $url"
+            echo "    Icon: $icon_id"
+            echo ""
+            found=1
+        fi
+    done
+
+    if [ $found -eq 0 ]; then
+        echo "  No Chrome web apps found."
+        echo "  Use '$(basename "$0") add' to create one."
+    fi
+}
+
+# Function to delete a Chrome web app
+delete_app() {
+    local app_name="$1"
+
+    if [ -z "$app_name" ]; then
+        echo "Error: App name is required"
+        echo "Usage: $(basename "$0") delete <name>"
+        exit 1
+    fi
+
+    # Sanitize app name
+    local app_id=$(echo "$app_name" | tr '[:upper:]' '[:lower:]' | tr ' ' '-')
+
+    local desktop_file="$APPS_DIR/${app_id}.desktop"
+    local icon_file="$ICONS_DIR/${app_id}.png"
+
+    if [ ! -f "$desktop_file" ]; then
+        echo "Error: App '$app_name' not found"
+        echo "Use '$(basename "$0") list' to see available apps"
+        exit 1
+    fi
+
+    # Verify it's a Chrome app before deleting
+    if ! grep -q "$CHROME_APPS_TAG" "$desktop_file" 2>/dev/null; then
+        echo "Error: '$app_name' is not a Chrome web app"
+        exit 1
+    fi
+
+    rm -f "$desktop_file"
+    rm -f "$icon_file"
+    update_db
+
+    echo "✓ Successfully deleted $app_name"
+}
+
+# Function to install default apps
+install_defaults() {
+    echo "Installing default Chrome web apps (Linear, Figma, ChatGPT)..."
+    echo ""
+
+    add_app "Linear" "https://linear.app" "Office"
+    echo ""
+    add_app "Figma" "https://www.figma.com" "Graphics"
+    echo ""
+    add_app "ChatGPT" "https://chat.openai.com" "Office"
+
+    echo ""
+    echo "✓ All default apps installed!"
+}
+
+# Function to setup shell completions
+setup_completions() {
+    echo "Setting up shell completions..."
+    echo ""
+
+    # Fish completions
+    local fish_dir="$HOME/.config/fish/completions"
+    if command -v fish &> /dev/null || [ -d "$HOME/.config/fish" ]; then
+        mkdir -p "$fish_dir"
+        cat > "$fish_dir/chrome-apps.fish" << 'FISH_EOF'
+# Fish completion for chrome-apps
+
+# Disable file completion by default
+complete -c chrome-apps -f
+
+# Main commands
+complete -c chrome-apps -n "not __fish_seen_subcommand_from add list delete install-defaults setup-completions help" -a "add" -d "Add a new Chrome web app"
+complete -c chrome-apps -n "not __fish_seen_subcommand_from add list delete install-defaults setup-completions help" -a "list" -d "List all installed Chrome web apps"
+complete -c chrome-apps -n "not __fish_seen_subcommand_from add list delete install-defaults setup-completions help" -a "delete" -d "Delete a Chrome web app"
+complete -c chrome-apps -n "not __fish_seen_subcommand_from add list delete install-defaults setup-completions help" -a "install-defaults" -d "Install Linear, Figma, and ChatGPT"
+complete -c chrome-apps -n "not __fish_seen_subcommand_from add list delete install-defaults setup-completions help" -a "setup-completions" -d "Install shell completions"
+complete -c chrome-apps -n "not __fish_seen_subcommand_from add list delete install-defaults setup-completions help" -a "help" -d "Show help message"
+
+# Function to get installed app names
+function __fish_chrome_apps_list
+    set -l apps_dir "$HOME/.local/share/applications"
+    for desktop_file in $apps_dir/*.desktop
+        if test -f "$desktop_file"; and grep -q "X-ChromeApp=true" "$desktop_file" 2>/dev/null
+            set -l app_id (basename "$desktop_file" .desktop)
+            set -l app_name (grep "^Name=" "$desktop_file" | cut -d'=' -f2)
+            echo "$app_id"\t"$app_name"
+        end
+    end
+end
+
+# Completions for delete command - suggest installed apps
+complete -c chrome-apps -n "__fish_seen_subcommand_from delete" -a "(__fish_chrome_apps_list)"
+
+# Completions for add command - suggest common categories
+complete -c chrome-apps -n "__fish_seen_subcommand_from add; and __fish_is_nth_token 4" -a "Office" -d "Office applications"
+complete -c chrome-apps -n "__fish_seen_subcommand_from add; and __fish_is_nth_token 4" -a "Graphics" -d "Graphics and design"
+complete -c chrome-apps -n "__fish_seen_subcommand_from add; and __fish_is_nth_token 4" -a "Development" -d "Development tools"
+complete -c chrome-apps -n "__fish_seen_subcommand_from add; and __fish_is_nth_token 4" -a "Utility" -d "Utility applications"
+complete -c chrome-apps -n "__fish_seen_subcommand_from add; and __fish_is_nth_token 4" -a "Network" -d "Network applications"
+complete -c chrome-apps -n "__fish_seen_subcommand_from add; and __fish_is_nth_token 4" -a "AudioVideo" -d "Audio and video"
+FISH_EOF
+        echo "✓ Fish completions installed to $fish_dir/chrome-apps.fish"
+    else
+        echo "⚠ Fish shell not detected, skipping fish completions"
+    fi
+
+    # Zsh completions
+    local zsh_dir="$HOME/.local/share/zsh/site-functions"
+    if command -v zsh &> /dev/null || [ -d "$HOME/.zsh" ] || [ -d "$HOME/.oh-my-zsh" ]; then
+        mkdir -p "$zsh_dir"
+        cat > "$zsh_dir/_chrome-apps" << 'ZSH_EOF'
+#compdef chrome-apps
+
+_chrome-apps() {
+    local line state
+
+    _arguments -C \
+        "1: :->command" \
+        "*::arg:->args"
+
+    case $state in
+        command)
+            _arguments "1:Commands:(add list delete install-defaults setup-completions help)"
+            ;;
+        args)
+            case $line[1] in
+                delete)
+                    _chrome_apps_list
+                    ;;
+                add)
+                    if [[ $CURRENT -eq 4 ]]; then
+                        _arguments "3:Category:(Office Graphics Development Utility Network AudioVideo)"
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_chrome_apps_list() {
+    local apps_dir="$HOME/.local/share/applications"
+    local -a apps
+
+    for desktop_file in $apps_dir/*.desktop(N); do
+        if [[ -f "$desktop_file" ]] && grep -q "X-ChromeApp=true" "$desktop_file" 2>/dev/null; then
+            local app_id="${desktop_file:t:r}"
+            local app_name=$(grep "^Name=" "$desktop_file" | cut -d'=' -f2)
+            apps+=("$app_id:$app_name")
+        fi
+    done
+
+    _describe 'chrome apps' apps
+}
+
+_chrome-apps "$@"
+ZSH_EOF
+        echo "✓ Zsh completions installed to $zsh_dir/_chrome-apps"
+        echo ""
+        echo "Note: Make sure $zsh_dir is in your fpath."
+        echo "Add this to your ~/.zshrc if needed:"
+        echo "  fpath=($zsh_dir \$fpath)"
+    else
+        echo "⚠ Zsh shell not detected, skipping zsh completions"
+    fi
+
+    echo ""
+    echo "✓ Completions setup complete!"
+    echo "Restart your shell or run 'exec \$SHELL' to load completions."
+}
+
+# Main script logic
+case "${1:-}" in
+    add)
+        shift
+        add_app "$@"
+        ;;
+    list)
+        list_apps
+        ;;
+    delete)
+        shift
+        delete_app "$@"
+        ;;
+    install-defaults)
+        install_defaults
+        ;;
+    setup-completions)
+        setup_completions
+        ;;
+    help|--help|-h)
+        show_usage
+        ;;
+    "")
+        show_usage
+        exit 1
+        ;;
+    *)
+        echo "Error: Unknown command '$1'"
+        echo ""
+        show_usage
+        exit 1
+        ;;
+esac
